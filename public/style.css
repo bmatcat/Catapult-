@@ -154,7 +154,7 @@ input, select {
 }
 #countdown {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  font-size: 7rem; font-weight: 900; color: #fff; text-shadow: 0 4px 0 #6b4f2e, 0 8px 20px rgba(0,0,0,.4);
+  font-size: clamp(2.5rem, 7vw, 7rem); font-weight: 900; color: #fff; text-shadow: 0 4px 0 #6b4f2e, 0 8px 20px rgba(0,0,0,.4);
   pointer-events: none;
 }
 #endOverlay {
@@ -210,3 +210,5 @@ kbd {
 }
 #canvas.aiming { cursor: crosshair; }
 #canvas.can-aim { cursor: grab; }
+#shotLog td.divider-row { text-align: center; color: #b5452b; font-weight: 700; background: #f6ecdc; }
+#countdown { text-align: center; padding: 0 20px; }

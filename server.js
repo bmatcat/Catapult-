@@ -127,6 +127,7 @@ function startMatch(room) {
     lastAngle: 45,
     lastDir: i < n / 2 ? 1 : -1,
     stats: { shots: 0, hits: 0, damage: 0 },
+    gone: false,
     bias: {}, botDelay: 500 + Math.random() * 2000,
   }));
   const startsAt = now + CONFIG.COUNTDOWN_MS;
@@ -157,7 +158,7 @@ function snapshot(room) {
     endsInMs: m.endsAt ? Math.max(0, m.endsAt - now) : null,
     castles: m.castles.map(c => ({
       id: c.id, ownerKey: c.ownerKey, name: c.name, color: c.color, catapult: c.catapult, isBot: c.isBot,
-      x: c.x, gy: c.gy, hp: c.hp, maxHp: c.maxHp, alive: c.alive,
+      x: c.x, gy: c.gy, hp: c.hp, maxHp: c.maxHp, alive: c.alive, gone: c.gone,
       lastAngle: c.lastAngle, lastDir: c.lastDir, reloadLeftMs: Math.max(0, c.nextFireAt - now),
     })),
   };
@@ -196,6 +197,7 @@ function damageCastle(room, target, attacker, dmg, now) {
   if (target.hp <= 0 && target.alive) {
     target.alive = false;
     target.destroyedAt = now;
+    room.match.regroupAt = now + REGROUP_DELAY_MS;
     feed(room, `💥 ${attacker.name} destroyed ${target.name}'s castle!`);
   }
   return real;
@@ -279,8 +281,43 @@ function endMatch(room, reason) {
   broadcastRoom(room);
 }
 
+// When castles fall, the survivors can end up too far apart to reach each
+// other. Close the gaps: move the surviving castles together on a new map.
+const REGROUP_DELAY_MS = 2500; // let the explosion play out first
+const REGROUP_PAUSE_MS = 3000; // nobody can fire while the armies regroup
+function regroup(room, now) {
+  const m = room.match;
+  const alive = m.castles.filter(c => c.alive).sort((a, b) => a.x - b.x);
+  if (alive.length < 2) return;
+  const gap = alive.some((c, i) => i > 0 && c.x - alive[i - 1].x > CONFIG.SPACING + 1);
+  if (!gap) return;
+  const n = alive.length;
+  m.width = CONFIG.MARGIN * 2 + CONFIG.SPACING * (n - 1);
+  alive.forEach((c, i) => {
+    c.x = CONFIG.MARGIN + CONFIG.SPACING * i;
+    if (i === 0) c.lastDir = 1;
+    if (i === n - 1) c.lastDir = -1;
+    c.nextFireAt = Math.max(c.nextFireAt, now + REGROUP_PAUSE_MS);
+    c.bias = {};
+  });
+  for (const c of m.castles) if (!c.alive) c.gone = true;
+  m.terrain = makeTerrain(m.width, alive.map(c => c.x));
+  m.shots = [];
+  io.to(room.code).emit('regroup', {
+    width: m.width,
+    terrain: m.terrain,
+    pauseMs: REGROUP_PAUSE_MS,
+    castles: m.castles.map(c => ({ id: c.id, x: c.x, gone: c.gone, lastDir: c.lastDir, reloadLeftMs: Math.max(0, c.nextFireAt - now) })),
+  });
+  feed(room, '⚔️ The armies march closer — recalibrate!');
+}
+
 function tickMatch(room, now) {
   const m = room.match;
+  if (m.regroupAt && now >= m.regroupAt) {
+    m.regroupAt = 0;
+    regroup(room, now);
+  }
   if (now >= m.nextWindAt) {
     m.wind = randomWind();
     m.nextWindAt = now + nextWindDelay();

@@ -288,7 +288,7 @@
       reloadUntil = now + s.reloadMs;
       reloadTotal = s.reloadMs;
       match.wasReloading = true;
-      match.myShots.unshift({ id: s.id, n: match.myShots.length + 1, angle: s.angle, power: s.power, dir: s.dir, wind: match.wind, result: 'flying…' });
+      match.myShots.unshift({ id: s.id, n: match.myShots.filter(e => !e.divider).length + 1, angle: s.angle, power: s.power, dir: s.dir, wind: match.wind, result: 'flying…' });
       renderShotLog();
     }
     for (let i = 0; i < 6; i++) puff(s.x0, s.y0, '#d8cbb3', 40);
@@ -357,6 +357,15 @@
     tb.innerHTML = '';
     for (const e of match.myShots.slice(0, 8)) {
       const tr = document.createElement('tr');
+      if (e.divider) {
+        const td = document.createElement('td');
+        td.colSpan = 5;
+        td.className = 'divider-row';
+        td.textContent = '⚔️ Armies moved closer — new map';
+        tr.appendChild(td);
+        tb.appendChild(tr);
+        continue;
+      }
       if (e.hit) tr.className = 'hit';
       for (const v of [e.n, `${e.angle}° ${e.dir > 0 ? '▶' : '◀'}`, e.power + '%', windText(e.wind), e.result]) {
         const td = document.createElement('td');
@@ -367,6 +376,34 @@
     }
     panel.querySelector('.log-empty').classList.toggle('hidden', match.myShots.length > 0);
   }
+
+  socket.on('regroup', d => {
+    if (!match) return;
+    const now = performance.now();
+    match.width = d.width;
+    match.terrain = d.terrain;
+    match.shots.clear();
+    match.trails = {};
+    for (const u of d.castles) {
+      const c = match.byId[u.id];
+      if (!c) continue;
+      c.x = u.x;
+      c.gone = u.gone;
+      c.lastDir = u.lastDir;
+      if (c.ownerKey === myKey && c.alive) {
+        setDir(u.lastDir);
+        reloadUntil = Math.max(reloadUntil, now + u.reloadLeftMs);
+      }
+    }
+    for (const cl of match.clouds) cl.x = Math.random() * (d.width + 800) - 400;
+    match.regroupUntil = now + 2200;
+    if (match.myShots.length) {
+      match.myShots.unshift({ divider: true });
+      renderShotLog();
+    }
+    Sfx.wind();
+    homeView();
+  });
 
   socket.on('matchEnd', d => {
     endData = d;
@@ -696,7 +733,7 @@
     m.texts = m.texts.filter(t => t.life > 0);
     for (const c of m.castles) {
       c.shake = Math.max(0, c.shake - dt);
-      if (!c.alive && Math.random() < dt * 3) puff(c.x + (Math.random() - 0.5) * 60, c.gy - 20, 'rgba(90,90,90,0.6)', 30);
+      if (!c.alive && !c.gone && Math.random() < dt * 3) puff(c.x + (Math.random() - 0.5) * 60, c.gy - 20, 'rgba(90,90,90,0.6)', 30);
     }
     for (const cl of m.clouds) {
       cl.x += (m.wind * 0.9 + 3) * dt;
@@ -970,7 +1007,7 @@
       });
     }
 
-    for (const c of m.castles) drawCastle(g, c, now, fs);
+    for (const c of m.castles) if (!c.gone) drawCastle(g, c, now, fs);
 
     // aim arrow
     if (mine && mine.alive) {
@@ -1064,6 +1101,7 @@
     }
     g.stroke();
     for (const c of m.castles) {
+      if (c.gone) continue;
       g.fillStyle = c.alive ? c.color : '#999';
       const x = toX(c.x), y = toY(c.gy);
       g.fillRect(x - 4, y - 9, 8, 9);
@@ -1097,6 +1135,7 @@
     let beep = null;
     if (now < m.startsAt) { beep = String(Math.ceil((m.startsAt - now) / 1000)); cd.classList.remove('hidden'); setText(cd, beep); }
     else if (now - m.startsAt < 800) { beep = 'FIRE!'; cd.classList.remove('hidden'); setText(cd, beep); }
+    else if (m.regroupUntil && now < m.regroupUntil) { cd.classList.remove('hidden'); setText(cd, '⚔️ Armies march closer!'); }
     else cd.classList.add('hidden');
     if (beep && beep !== m.lastBeep && now - m.startsAt < 200) Sfx.countdown(beep === 'FIRE!');
     m.lastBeep = beep;

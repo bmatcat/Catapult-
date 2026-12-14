@@ -8,7 +8,8 @@ Students join a room from their own phone, tablet or laptop. Each student picks 
 2. Students open the game's web address, type their name and the code, and click **Join room**.
 3. Each student **chooses a siege engine** (they can pick a different one each match). The teacher can choose **Spectate** to watch on the projector.
 4. The host clicks **Start match**. After a 3-second countdown, everyone fires at will.
-5. Each castle has 100 HP and takes several hits to destroy. When only one castle is left, or the time runs out, the results table shows each player's damage and accuracy. The host clicks **Back to lobby** for a rematch.
+5. Each castle has 100 HP and takes several hits to destroy. When a castle falls and leaves a gap, **the armies march closer**: the surviving castles move together on a new map, so every catapult can reach its neighbours again (and everyone has to recalibrate).
+6. When only one castle is left, or the time runs out, the results table shows each player's damage and accuracy. The host clicks **Back to lobby** for a rematch.
 
 Up to **8 castles** fit on one battlefield, and there's no limit on spectators. For a class of 30, create 4–5 rooms, or run a tournament.
 
