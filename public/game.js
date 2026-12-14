@@ -68,7 +68,14 @@
   function join(opts, silent) {
     socket.emit('join', { ...opts, key: myKey }, res => {
       if (!res || res.error) {
-        if (silent) { saveSession(null); show('home'); }
+        if (silent) {
+          saveSession(null);
+          match = null;
+          room = null;
+          show('home');
+          homeError('That game has ended because the game server restarted (this happens when the game is updated). Create or join a new room to keep playing.');
+          return;
+        }
         homeError(res ? res.error : 'Could not connect.');
         return;
       }
@@ -89,6 +96,8 @@
   $('createBtn').onclick = () => doJoin(true);
   $('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') doJoin(false); });
   $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') doJoin($('codeInput').value.trim().length !== 4); });
+
+  setInterval(() => { if (session) fetch('/health', { cache: 'no-store' }).catch(() => {}); }, 4 * 60000);
 
   socket.on('connect', () => { if (session) join({ name: session.name, code: session.code }, true); });
   socket.on('disconnect', () => toast('Connection lost — reconnecting…'));
@@ -246,6 +255,7 @@
       wasReloading: false,
       startsAt: now + snap.startsInMs,
       endsAt: snap.endsInMs == null ? null : now + snap.endsInMs,
+      ceasefire: !!snap.ceasefire,
       clouds: Array.from({ length: Math.ceil(snap.width / 350) + 3 }, () => ({
         x: Math.random() * (snap.width + 800) - 400, y: 80 + Math.random() * 260, s: 0.6 + Math.random() * 0.9,
       })),
@@ -377,9 +387,20 @@
     panel.querySelector('.log-empty').classList.toggle('hidden', match.myShots.length > 0);
   }
 
+  socket.on('ceasefire', () => {
+    if (!match) return;
+    match.ceasefire = true;
+  });
+  socket.on('ceasefireOver', () => { if (match) match.ceasefire = false; });
+  socket.on('fireRejected', d => {
+    if (!match) return;
+    reloadUntil = performance.now() + (d.waitMs || 0);
+  });
+
   socket.on('regroup', d => {
     if (!match) return;
     const now = performance.now();
+    match.ceasefire = false;
     match.width = d.width;
     match.terrain = d.terrain;
     match.shots.clear();
@@ -469,7 +490,8 @@
   function canFire() {
     const m = myCastle();
     const now = performance.now();
-    return !!(m && m.alive && room && room.phase === 'playing' && now >= match.startsAt && now >= reloadUntil);
+    return !!(m && m.alive && room && room.phase === 'playing' && socket.connected && !match.ceasefire &&
+      now >= match.startsAt && now >= reloadUntil);
   }
   function fire() {
     if (!canFire()) return;
@@ -506,7 +528,11 @@
   window.addEventListener('keydown', e => {
     if (!match || $('game').classList.contains('hidden')) return;
     if (e.target.classList && e.target.classList.contains('num')) {
-      if (e.key === 'Enter' || e.key === 'Escape') { e.target.blur(); e.preventDefault(); }
+      if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') {
+        e.preventDefault();
+        e.target.blur(); // commits the typed value
+        if (e.key === ' ') fire();
+      }
       return; // let the student type a number
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1136,6 +1162,7 @@
     if (now < m.startsAt) { beep = String(Math.ceil((m.startsAt - now) / 1000)); cd.classList.remove('hidden'); setText(cd, beep); }
     else if (now - m.startsAt < 800) { beep = 'FIRE!'; cd.classList.remove('hidden'); setText(cd, beep); }
     else if (m.regroupUntil && now < m.regroupUntil) { cd.classList.remove('hidden'); setText(cd, '⚔️ Armies march closer!'); }
+    else if (m.ceasefire) { cd.classList.remove('hidden'); setText(cd, '✋ Hold fire!'); }
     else cd.classList.add('hidden');
     if (beep && beep !== m.lastBeep && now - m.startsAt < 200) Sfx.countdown(beep === 'FIRE!');
     m.lastBeep = beep;
@@ -1160,8 +1187,10 @@
       if (m.wasReloading && rem === 0) Sfx.reloaded();
       m.wasReloading = rem > 0 && now >= m.startsAt;
       const fb = $('fireBtn');
-      fb.disabled = rem > 0;
-      setText($('fireLabel'), rem > 0 ? (now < m.startsAt ? 'Wait…' : `Loading ${(rem / 1000).toFixed(1)}s`) : 'FIRE!');
+      const blocked = !socket.connected || m.ceasefire;
+      fb.disabled = rem > 0 || blocked;
+      setText($('fireLabel'), !socket.connected ? 'Reconnecting…' : m.ceasefire ? 'Hold fire…' :
+        rem > 0 ? (now < m.startsAt ? 'Wait…' : `Loading ${(rem / 1000).toFixed(1)}s`) : 'FIRE!');
       $('reloadBar').style.width = rem > 0 ? (100 * (1 - clamp(rem / reloadTotal, 0, 1))).toFixed(1) + '%' : '0';
     }
   }

@@ -156,6 +156,7 @@ function snapshot(room) {
     wind: m.wind,
     startsInMs: Math.max(0, m.startsAt - now),
     endsInMs: m.endsAt ? Math.max(0, m.endsAt - now) : null,
+    ceasefire: !!m.ceasefire,
     castles: m.castles.map(c => ({
       id: c.id, ownerKey: c.ownerKey, name: c.name, color: c.color, catapult: c.catapult, isBot: c.isBot,
       x: c.x, gy: c.gy, hp: c.hp, maxHp: c.maxHp, alive: c.alive, gone: c.gone,
@@ -197,7 +198,13 @@ function damageCastle(room, target, attacker, dmg, now) {
   if (target.hp <= 0 && target.alive) {
     target.alive = false;
     target.destroyedAt = now;
-    room.match.regroupAt = now + REGROUP_DELAY_MS;
+    const m = room.match;
+    if (!m.ceasefire && needsRegroup(m)) {
+      // Stop new shots, let the ones in the air land, then move the armies.
+      m.ceasefire = true;
+      m.regroupAt = now + REGROUP_DELAY_MS;
+      io.to(room.code).emit('ceasefire');
+    }
     feed(room, `💥 ${attacker.name} destroyed ${target.name}'s castle!`);
   }
   return real;
@@ -239,8 +246,8 @@ function handleImpact(room, shot, hit, now) {
 }
 
 function botThink(room, c, now) {
-  if (now < c.nextFireAt + c.botDelay) return;
   const m = room.match;
+  if (m.ceasefire || now < c.nextFireAt + c.botDelay) return;
   const enemies = m.castles.filter(e => e.alive && e.id !== c.id);
   if (!enemies.length) return;
   let t = enemies.find(e => e.id === c.botTarget);
@@ -285,12 +292,18 @@ function endMatch(room, reason) {
 // other. Close the gaps: move the surviving castles together on a new map.
 const REGROUP_DELAY_MS = 2500; // let the explosion play out first
 const REGROUP_PAUSE_MS = 3000; // nobody can fire while the armies regroup
+function needsRegroup(m) {
+  const alive = m.castles.filter(c => c.alive).sort((a, b) => a.x - b.x);
+  return alive.length >= 2 && alive.some((c, i) => i > 0 && c.x - alive[i - 1].x > CONFIG.SPACING + 1);
+}
 function regroup(room, now) {
   const m = room.match;
+  m.ceasefire = false;
   const alive = m.castles.filter(c => c.alive).sort((a, b) => a.x - b.x);
-  if (alive.length < 2) return;
-  const gap = alive.some((c, i) => i > 0 && c.x - alive[i - 1].x > CONFIG.SPACING + 1);
-  if (!gap) return;
+  if (!needsRegroup(m)) {
+    io.to(room.code).emit('ceasefireOver');
+    return;
+  }
   const n = alive.length;
   m.width = CONFIG.MARGIN * 2 + CONFIG.SPACING * (n - 1);
   alive.forEach((c, i) => {
@@ -302,7 +315,6 @@ function regroup(room, now) {
   });
   for (const c of m.castles) if (!c.alive) c.gone = true;
   m.terrain = makeTerrain(m.width, alive.map(c => c.x));
-  m.shots = [];
   io.to(room.code).emit('regroup', {
     width: m.width,
     terrain: m.terrain,
@@ -314,7 +326,7 @@ function regroup(room, now) {
 
 function tickMatch(room, now) {
   const m = room.match;
-  if (m.regroupAt && now >= m.regroupAt) {
+  if (m.regroupAt && now >= m.regroupAt && m.shots.length === 0) {
     m.regroupAt = 0;
     regroup(room, now);
   }
@@ -458,7 +470,10 @@ io.on('connection', socket => {
     if (!room || room.phase !== 'playing' || !room.match) return;
     const m = room.match, now = Date.now();
     const c = m.castles.find(x => x.ownerKey === key);
-    if (!c || !c.alive || now < m.startsAt || now < c.nextFireAt) return;
+    if (!c || !c.alive) return;
+    if (m.ceasefire) return socket.emit('fireRejected', { reason: 'ceasefire', waitMs: 0 });
+    const wait = Math.max(m.startsAt, c.nextFireAt) - now;
+    if (wait > 0) return socket.emit('fireRejected', { reason: 'reloading', waitMs: wait });
     fireShot(room, c, angle, power, dir, now);
   });
 
@@ -511,6 +526,10 @@ io.on('connection', socket => {
     }, GRACE_MS);
   });
 });
+
+// A bug in one room must never take the whole server (and every class) down.
+process.on('uncaughtException', err => console.error('Uncaught error:', err));
+process.on('unhandledRejection', err => console.error('Unhandled rejection:', err));
 
 server.listen(PORT, () => {
   console.log(`Castle Siege running on http://localhost:${PORT}`);
