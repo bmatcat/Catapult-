@@ -60,6 +60,8 @@ On a laptop, a **"Your shots" log** in the top-right lists every shot with its a
 
 The game has sound effects for each catapult's launch, impacts, crumbling castles, wind changes, the countdown, a "reloaded" click, and a fanfare at the end. They're generated in the browser, so there are no audio files. Sounds from far-away castles are quieter. With 30 laptops in one room, you may want students to use headphones, or press <kbd>M</kbd> to mute (the setting is remembered).
 
+When you update the game, every open page reloads itself onto the new version. The update restarts the server, which ends any matches in progress, so update outside lesson time. If a student opens the game in a second tab, the first tab says so and offers a **Play in this tab** button.
+
 If a student's device sleeps or they refresh the page, they rejoin automatically and get their own castle back.
 
 **Practice bots:** the host can add bots in the lobby. Bots also calibrate: they learn from each miss. Use them to test the game alone or to fill a small match.

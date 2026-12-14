@@ -2,6 +2,8 @@
 // The server owns the game: it runs the physics, decides hits and damage,
 // and tells every browser in the room what happened.
 const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
@@ -10,7 +12,24 @@ const { CONFIG, CATAPULTS, clamp } = S;
 
 const PORT = process.env.PORT || 3000;
 const app = express();
-app.use(express.static(path.join(__dirname, 'public')));
+
+// A fingerprint of the game's code. When the game is updated it changes, and
+// every open browser reloads itself so nobody keeps playing with old code.
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const VERSION = (() => {
+  const h = crypto.createHash('sha1');
+  h.update(fs.readFileSync(__filename));
+  for (const f of fs.readdirSync(PUBLIC_DIR).sort()) h.update(fs.readFileSync(path.join(PUBLIC_DIR, f)));
+  return h.digest('hex').slice(0, 10);
+})();
+const INDEX_HTML = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8')
+  .replace(/(src|href)="([\w-]+\.(?:js|css))"/g, `$1="$2?v=${VERSION}"`)
+  .replace('</head>', `<script>window.SIEGE_VERSION = "${VERSION}";</script>\n</head>`);
+app.get(['/', '/index.html'], (_req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.type('html').send(INDEX_HTML);
+});
+app.use(express.static(PUBLIC_DIR, { index: false, setHeaders: res => res.set('Cache-Control', 'no-cache') }));
 app.get('/health', (_req, res) => res.send('ok'));
 const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
@@ -291,7 +310,7 @@ function endMatch(room, reason) {
 // When castles fall, the survivors can end up too far apart to reach each
 // other. Close the gaps: move the surviving castles together on a new map.
 const REGROUP_DELAY_MS = 2500; // let the explosion play out first
-const REGROUP_PAUSE_MS = 3000; // nobody can fire while the armies regroup
+const REGROUP_PAUSE_MS = 4000; // everyone waits for a countdown after regrouping
 function needsRegroup(m) {
   const alive = m.castles.filter(c => c.alive).sort((a, b) => a.x - b.x);
   return alive.length >= 2 && alive.some((c, i) => i > 0 && c.x - alive[i - 1].x > CONFIG.SPACING + 1);
@@ -312,15 +331,13 @@ function regroup(room, now) {
     if (i === n - 1) c.lastDir = -1;
     c.nextFireAt = Math.max(c.nextFireAt, now + REGROUP_PAUSE_MS);
     c.bias = {};
+    c.botDelay = 300 + Math.random() * 1500;
   });
   for (const c of m.castles) if (!c.alive) c.gone = true;
   m.terrain = makeTerrain(m.width, alive.map(c => c.x));
-  io.to(room.code).emit('regroup', {
-    width: m.width,
-    terrain: m.terrain,
-    pauseMs: REGROUP_PAUSE_MS,
-    castles: m.castles.map(c => ({ id: c.id, x: c.x, gone: c.gone, lastDir: c.lastDir, reloadLeftMs: Math.max(0, c.nextFireAt - now) })),
-  });
+  m.startsAt = now + REGROUP_PAUSE_MS;
+  // Send everyone a complete fresh copy of the battlefield, like a reload.
+  io.to(room.code).emit('matchStart', { ...snapshot(room), regroup: true });
   feed(room, '⚔️ The armies march closer — recalibrate!');
 }
 
@@ -373,6 +390,7 @@ setInterval(() => {
 
 // ---------- sockets ----------
 io.on('connection', socket => {
+  socket.emit('hello', { version: VERSION });
   let room = null;
   let key = null;
 
@@ -397,7 +415,8 @@ io.on('connection', socket => {
     key = k;
     let p = room.players.get(key);
     if (p) {
-      if (p.socketId && p.socketId !== socket.id) io.sockets.sockets.get(p.socketId)?.disconnect(true);
+      const old = p.socketId && p.socketId !== socket.id && io.sockets.sockets.get(p.socketId);
+      if (old) { old.emit('replaced'); old.disconnect(true); }
       p.socketId = socket.id;
       p.connected = true;
       if (data.name) p.name = cleanName(data.name);

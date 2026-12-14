@@ -99,8 +99,30 @@
 
   setInterval(() => { if (session) fetch('/health', { cache: 'no-store' }).catch(() => {}); }, 4 * 60000);
 
+  // If the game was updated, reload so this browser runs the new version.
+  socket.on('hello', ({ version }) => {
+    if (!window.SIEGE_VERSION || version === window.SIEGE_VERSION) { sessionStorage.removeItem('siegeReloads'); return; }
+    const tries = +(sessionStorage.getItem('siegeReloads') || 0);
+    if (tries >= 3) return; // never get stuck in a reload loop
+    sessionStorage.setItem('siegeReloads', String(tries + 1));
+    location.reload();
+  });
+
+  // The same player opened the game in another tab/window.
+  let replaced = false;
+  socket.on('replaced', () => {
+    replaced = true;
+    $('replacedOverlay').classList.remove('hidden');
+  });
+  $('playHereBtn').onclick = () => {
+    replaced = false;
+    $('replacedOverlay').classList.add('hidden');
+    if (socket.connected) { if (session) join({ name: session.name, code: session.code }, true); }
+    else socket.connect();
+  };
+
   socket.on('connect', () => { if (session) join({ name: session.name, code: session.code }, true); });
-  socket.on('disconnect', () => toast('Connection lost — reconnecting…'));
+  socket.on('disconnect', () => { if (!replaced) toast('Connection lost — reconnecting…'); });
 
   // ---------- lobby ----------
   const ENGINE_TYPES = [...Object.keys(CATAPULTS), 'spectator'];
@@ -239,6 +261,7 @@
 
   socket.on('matchStart', snap => {
     const now = performance.now();
+    const prev = match;
     match = {
       width: snap.width,
       terrain: snap.terrain,
@@ -271,6 +294,14 @@
       setDir(mine.lastDir);
       reloadUntil = now + mine.reloadLeftMs;
       reloadTotal = d.reloadMs;
+    }
+    if (snap.regroup && prev) {
+      // Keep the shot log, marked so students know the old settings no longer apply.
+      match.myShots = prev.myShots;
+      if (match.myShots.length && !match.myShots[0].divider) match.myShots.unshift({ divider: true });
+      match.wind = snap.wind;
+      match.regroup = true;
+      Sfx.wind();
     }
     endData = null;
     $('endOverlay').classList.add('hidden');
@@ -395,35 +426,6 @@
   socket.on('fireRejected', d => {
     if (!match) return;
     reloadUntil = performance.now() + (d.waitMs || 0);
-  });
-
-  socket.on('regroup', d => {
-    if (!match) return;
-    const now = performance.now();
-    match.ceasefire = false;
-    match.width = d.width;
-    match.terrain = d.terrain;
-    match.shots.clear();
-    match.trails = {};
-    for (const u of d.castles) {
-      const c = match.byId[u.id];
-      if (!c) continue;
-      c.x = u.x;
-      c.gone = u.gone;
-      c.lastDir = u.lastDir;
-      if (c.ownerKey === myKey && c.alive) {
-        setDir(u.lastDir);
-        reloadUntil = Math.max(reloadUntil, now + u.reloadLeftMs);
-      }
-    }
-    for (const cl of match.clouds) cl.x = Math.random() * (d.width + 800) - 400;
-    match.regroupUntil = now + 2200;
-    if (match.myShots.length) {
-      match.myShots.unshift({ divider: true });
-      renderShotLog();
-    }
-    Sfx.wind();
-    homeView();
   });
 
   socket.on('matchEnd', d => {
@@ -1159,9 +1161,12 @@
 
     const cd = $('countdown');
     let beep = null;
-    if (now < m.startsAt) { beep = String(Math.ceil((m.startsAt - now) / 1000)); cd.classList.remove('hidden'); setText(cd, beep); }
+    if (now < m.startsAt) {
+      beep = String(Math.ceil((m.startsAt - now) / 1000));
+      cd.classList.remove('hidden');
+      setText(cd, m.regroup ? `⚔️ Regroup! ${beep}` : beep);
+    }
     else if (now - m.startsAt < 800) { beep = 'FIRE!'; cd.classList.remove('hidden'); setText(cd, beep); }
-    else if (m.regroupUntil && now < m.regroupUntil) { cd.classList.remove('hidden'); setText(cd, '⚔️ Armies march closer!'); }
     else if (m.ceasefire) { cd.classList.remove('hidden'); setText(cd, '✋ Hold fire!'); }
     else cd.classList.add('hidden');
     if (beep && beep !== m.lastBeep && now - m.startsAt < 200) Sfx.countdown(beep === 'FIRE!');
@@ -1194,6 +1199,9 @@
       $('reloadBar').style.width = rem > 0 ? (100 * (1 - clamp(rem / reloadTotal, 0, 1))).toFixed(1) + '%' : '0';
     }
   }
+
+  // For troubleshooting from the browser console.
+  window.siegeDebug = () => ({ version: window.SIEGE_VERSION, connected: socket.connected, room, match });
 
   // ---------- main loop ----------
   let last = performance.now();
