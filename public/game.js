@@ -47,6 +47,13 @@
     setTimeout(() => d.remove(), 6700);
   }
   function metres(units) { return Math.round(Math.abs(units) * M_PER_UNIT); }
+  const Sfx = window.Sfx;
+  // Sounds far from what you are looking at are quieter.
+  function vol(x, mine) {
+    if (mine) return 1;
+    const d = Math.abs(x - (cam.x + viewW() / 2));
+    return 0.8 * clamp(1 - d / (viewW() * 1.5), 0.2, 1);
+  }
 
   // ---------- home ----------
   $('nameInput').value = localStorage.getItem('siegeName') || '';
@@ -234,6 +241,9 @@
       particles: [],
       rings: [],
       texts: [],
+      myShots: [],
+      lastBeep: null,
+      wasReloading: false,
       startsAt: now + snap.startsInMs,
       endsAt: snap.endsInMs == null ? null : now + snap.endsInMs,
       clouds: Array.from({ length: Math.ceil(snap.width / 350) + 3 }, () => ({
@@ -254,6 +264,7 @@
     }
     endData = null;
     $('endOverlay').classList.add('hidden');
+    renderShotLog();
     show('game');
     homeView();
   });
@@ -262,6 +273,7 @@
     if (!match) return;
     match.wind = d.wind;
     addFeed(`🌬️ The wind changed: ${windText(d.wind)}`);
+    Sfx.wind();
   });
 
   socket.on('shot', s => {
@@ -271,8 +283,16 @@
     match.shots.set(s.id, s);
     const c = match.byId[s.castleId];
     if (c) { c.lastAngle = s.angle; c.lastDir = s.dir; c.firedAt = now; }
-    if (c && c.ownerKey === myKey) { reloadUntil = now + s.reloadMs; reloadTotal = s.reloadMs; }
+    const mine = c && c.ownerKey === myKey;
+    if (mine) {
+      reloadUntil = now + s.reloadMs;
+      reloadTotal = s.reloadMs;
+      match.wasReloading = true;
+      match.myShots.unshift({ id: s.id, n: match.myShots.length + 1, angle: s.angle, power: s.power, dir: s.dir, wind: match.wind, result: 'flying…' });
+      renderShotLog();
+    }
     for (let i = 0; i < 6; i++) puff(s.x0, s.y0, '#d8cbb3', 40);
+    Sfx.launch(s.type, vol(s.x0, mine));
   });
 
   socket.on('impact', d => {
@@ -287,7 +307,16 @@
       list.unshift({ points: s.points, x: d.x, y: d.y, angle: s.angle, power: s.power, hit: d.hits.length > 0 });
       list.length = Math.min(list.length, mine ? 3 : 1);
     }
-    if (!d.out) explosion(d.x, d.y, d.direct);
+    if (!d.out) {
+      explosion(d.x, d.y, d.direct);
+      Sfx.impact(d.direct || d.hits.length > 0, vol(d.x, mine));
+    }
+    const logEntry = mine && match.myShots.find(e => e.id === d.id);
+    if (logEntry) {
+      if (d.hits.length) logEntry.result = (d.direct ? 'Hit ' : 'Splash ') + d.hits.map(h => '-' + h.dmg).join(' ');
+      else if (d.out) logEntry.result = 'Off the map';
+      logEntry.hit = d.hits.length > 0;
+    }
     for (const h of d.hits) {
       const c = match.byId[h.id];
       if (!c) continue;
@@ -296,6 +325,7 @@
       match.texts.push({ x: c.x, y: c.gy - CONFIG.CASTLE_H - 60, text: '-' + h.dmg, color: '#ff4d3a', life: 1.6, size: 28 });
       if (c.hp <= 0 && c.alive) {
         c.alive = false;
+        Sfx.destroyed(vol(c.x, c.ownerKey === myKey));
         for (let i = 0; i < 4; i++) explosion(c.x + (Math.random() - 0.5) * 70, c.gy - Math.random() * 80, true);
       }
     }
@@ -310,13 +340,41 @@
         const gap = Math.abs(d.x - t.x) - CONFIG.CASTLE_W / 2;
         const short = (t.x - d.x) * s.dir > 0;
         match.texts.push({ x: d.x, y: d.y - 40, text: `${metres(gap)} m ${short ? 'short' : 'long'}`, color: '#fff', life: 2.2, size: 22 });
+        if (logEntry) logEntry.result = `${metres(gap)} m ${short ? 'short' : 'long'}`;
       }
     } else if (mine && d.hits.length) {
       match.texts.push({ x: d.x, y: d.y - 70, text: d.direct ? 'DIRECT HIT!' : 'Splash hit!', color: '#ffd84d', life: 1.8, size: 26 });
     }
+    if (logEntry) renderShotLog();
   });
 
-  socket.on('matchEnd', d => { endData = d; renderEnd(); });
+  function renderShotLog() {
+    const panel = $('shotLog');
+    const mine = myCastle();
+    panel.classList.toggle('hidden', !mine);
+    if (!mine) return;
+    const tb = panel.querySelector('tbody');
+    tb.innerHTML = '';
+    for (const e of match.myShots.slice(0, 8)) {
+      const tr = document.createElement('tr');
+      if (e.hit) tr.className = 'hit';
+      for (const v of [e.n, `${e.angle}° ${e.dir > 0 ? '▶' : '◀'}`, e.power + '%', windText(e.wind), e.result]) {
+        const td = document.createElement('td');
+        td.textContent = v;
+        tr.appendChild(td);
+      }
+      tb.appendChild(tr);
+    }
+    panel.querySelector('.log-empty').classList.toggle('hidden', match.myShots.length > 0);
+  }
+
+  socket.on('matchEnd', d => {
+    endData = d;
+    renderEnd();
+    const win = d.standings[0];
+    if (d.reason !== 'stopped' && win && win.ownerKey === myKey) Sfx.victory();
+    else if (d.standings.some(s => s.ownerKey === myKey)) Sfx.defeat();
+  });
 
   function renderEnd() {
     const d = endData;
@@ -360,12 +418,12 @@
     const d = m && CATAPULTS[m.catapult];
     ctrl.angle = clamp(Math.round(v), d ? d.minAngle : 0, d ? d.maxAngle : 90);
     $('angle').value = ctrl.angle;
-    setText($('angleVal'), ctrl.angle + '°');
+    if (document.activeElement !== $('angleVal')) $('angleVal').value = ctrl.angle;
   }
   function setPower(v) {
     ctrl.power = clamp(Math.round(v), 5, 100);
     $('power').value = ctrl.power;
-    setText($('powerVal'), ctrl.power + '%');
+    if (document.activeElement !== $('powerVal')) $('powerVal').value = ctrl.power;
   }
   function setDir(d) {
     ctrl.dir = d < 0 ? -1 : 1;
@@ -384,6 +442,9 @@
   $('angle').addEventListener('input', e => setAngle(+e.target.value));
   $('power').addEventListener('input', e => setPower(+e.target.value));
   $('dirBtn').onclick = () => setDir(-ctrl.dir);
+  $('angleVal').addEventListener('change', e => { setAngle(+e.target.value || 0); e.target.value = ctrl.angle; });
+  $('powerVal').addEventListener('change', e => { setPower(+e.target.value || 0); e.target.value = ctrl.power; });
+  for (const el of [$('angleVal'), $('powerVal')]) el.addEventListener('focus', () => el.select());
   $('fireBtn').onclick = fire;
   for (const b of document.querySelectorAll('.step')) {
     let timer, rep;
@@ -401,17 +462,31 @@
     b.addEventListener('pointerleave', stop);
     b.addEventListener('pointercancel', stop);
   }
+  function toggleHelp(force) {
+    const show = force !== undefined ? force : $('helpOverlay').classList.contains('hidden');
+    $('helpOverlay').classList.toggle('hidden', !show);
+  }
   window.addEventListener('keydown', e => {
     if (!match || $('game').classList.contains('hidden')) return;
+    if (e.target.classList && e.target.classList.contains('num')) {
+      if (e.key === 'Enter' || e.key === 'Escape') { e.target.blur(); e.preventDefault(); }
+      return; // let the student type a number
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const big = e.shiftKey ? 5 : 1;
     let used = true;
-    switch (e.key) {
-      case 'ArrowUp': setAngle(ctrl.angle + big); break;
-      case 'ArrowDown': setAngle(ctrl.angle - big); break;
-      case 'ArrowRight': setPower(ctrl.power + big); break;
-      case 'ArrowLeft': setPower(ctrl.power - big); break;
+    switch (e.key.length === 1 ? e.key.toLowerCase() : e.key) {
+      case 'ArrowUp': case 'w': setAngle(ctrl.angle + big); break;
+      case 'ArrowDown': case 's': setAngle(ctrl.angle - big); break;
+      case 'ArrowRight': case 'd': setPower(ctrl.power + big); break;
+      case 'ArrowLeft': case 'a': setPower(ctrl.power - big); break;
       case ' ': case 'Enter': if (!e.repeat) fire(); break;
-      case 'f': case 'F': setDir(-ctrl.dir); break;
+      case 'f': setDir(-ctrl.dir); break;
+      case 'c': homeView(); break;
+      case 'v': fitView(); break;
+      case 'm': updateMuteBtn(Sfx.toggleMute()); break;
+      case 'h': case '?': toggleHelp(); break;
+      case 'Escape': toggleHelp(false); break;
       default: used = false;
     }
     if (used) e.preventDefault();
@@ -476,6 +551,17 @@
   $('zoomOut').onclick = () => zoomAt(cw / 2, (ch - hudH()) / 2, 0.8);
   $('homeView').onclick = homeView;
   $('fitView').onclick = fitView;
+  function updateMuteBtn(muted) { $('muteBtn').textContent = muted ? '🔇' : '🔊'; }
+  updateMuteBtn(Sfx.isMuted());
+  $('muteBtn').onclick = () => updateMuteBtn(Sfx.toggleMute());
+  $('fullBtn').onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  };
+  $('helpBtn').onclick = () => toggleHelp();
+  $('helpClose').onclick = () => toggleHelp(false);
+  // Buttons should not keep keyboard focus (Space would click them again).
+  for (const b of document.querySelectorAll('#game button')) b.addEventListener('click', () => b.blur());
 
   const pointers = new Map();
   let pinch = 0;
@@ -487,8 +573,34 @@
     const [a, b] = [...pointers.values()];
     return Math.hypot(a.x - b.x, a.y - b.y);
   }
+  let aimingId = null;
+  function toWorld(e) { const s = scale(); return { x: cam.x + e.clientX / s, y: cam.y + e.clientY / s }; }
+  function nearMyCatapult(e) {
+    const m = myCastle();
+    if (!m || !m.alive || $('hud').classList.contains('hidden')) return false;
+    const w = toWorld(e);
+    return Math.abs(w.x - m.x) < 60 && w.y > m.gy - CONFIG.CASTLE_H - 70 && w.y < m.gy - CONFIG.CASTLE_H + 30;
+  }
+  function aimAt(e) {
+    const m = myCastle();
+    const w = toWorld(e);
+    const lp0 = launchPoint(m, 1);
+    const dx = w.x - lp0.x, dy = lp0.y - w.y;
+    if (Math.abs(dx) > 8) setDir(dx > 0 ? 1 : -1);
+    const lp = launchPoint(m, ctrl.dir);
+    const ddx = Math.abs(w.x - lp.x), ddy = lp.y - w.y;
+    setAngle(Math.atan2(ddy, Math.max(0.001, ddx)) * 180 / Math.PI);
+    setPower((Math.hypot(ddx, ddy) - 30) / 1.1);
+  }
   canvas.addEventListener('pointerdown', e => {
     if (!match) return;
+    if (e.button === 0 && nearMyCatapult(e)) {
+      aimingId = e.pointerId;
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add('aiming');
+      aimAt(e);
+      return;
+    }
     const r = minimapRect();
     if (e.clientX >= r.x && e.clientX <= r.x + r.w && e.clientY >= r.y && e.clientY <= r.y + r.h) {
       centerOn((e.clientX - r.x) / r.w * (match.width + 400) - 200);
@@ -499,8 +611,12 @@
     if (pointers.size === 2) pinch = pinchDist();
   });
   canvas.addEventListener('pointermove', e => {
+    if (aimingId === e.pointerId) { aimAt(e); return; }
     const p = pointers.get(e.pointerId);
-    if (!p) return;
+    if (!p) {
+      if (match && e.pointerType === 'mouse') canvas.classList.toggle('can-aim', nearMyCatapult(e));
+      return;
+    }
     if (pointers.size === 1) {
       const s = scale();
       cam.x -= (e.clientX - p.x) / s;
@@ -515,7 +631,10 @@
       pinch = d;
     }
   });
-  const endPointer = e => { pointers.delete(e.pointerId); pinch = pointers.size === 2 ? pinchDist() : 0; };
+  const endPointer = e => {
+    if (aimingId === e.pointerId) { aimingId = null; canvas.classList.remove('aiming'); }
+    pointers.delete(e.pointerId); pinch = pointers.size === 2 ? pinchDist() : 0;
+  };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('wheel', e => {
@@ -975,9 +1094,12 @@
     setText($('alivePill'), `🏰 ${m.castles.filter(c => c.alive).length}/${m.castles.length}`);
 
     const cd = $('countdown');
-    if (now < m.startsAt) { cd.classList.remove('hidden'); setText(cd, String(Math.ceil((m.startsAt - now) / 1000))); }
-    else if (now - m.startsAt < 800) { cd.classList.remove('hidden'); setText(cd, 'FIRE!'); }
+    let beep = null;
+    if (now < m.startsAt) { beep = String(Math.ceil((m.startsAt - now) / 1000)); cd.classList.remove('hidden'); setText(cd, beep); }
+    else if (now - m.startsAt < 800) { beep = 'FIRE!'; cd.classList.remove('hidden'); setText(cd, beep); }
     else cd.classList.add('hidden');
+    if (beep && beep !== m.lastBeep && now - m.startsAt < 200) Sfx.countdown(beep === 'FIRE!');
+    m.lastBeep = beep;
 
     const mine = myCastle();
     const playing = room && room.phase === 'playing';
@@ -996,6 +1118,8 @@
       setText($('myName'), `${mine.name} · ${d.name}`);
       setText($('myHp'), `Castle: ${mine.hp}/${mine.maxHp} HP`);
       const rem = Math.max(0, reloadUntil - now, m.startsAt - now);
+      if (m.wasReloading && rem === 0) Sfx.reloaded();
+      m.wasReloading = rem > 0 && now >= m.startsAt;
       const fb = $('fireBtn');
       fb.disabled = rem > 0;
       setText($('fireLabel'), rem > 0 ? (now < m.startsAt ? 'Wait…' : `Loading ${(rem / 1000).toFixed(1)}s`) : 'FIRE!');

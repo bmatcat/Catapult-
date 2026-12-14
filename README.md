@@ -35,11 +35,29 @@ Ideas for class discussion: Why does 45° go furthest? Why does the ballista car
 
 ## Controls
 
-- **Sliders** or the **− / +** buttons (hold to repeat) to set angle and power
-- **Aim ◀ / ▶** to fire left or right
-- **FIRE!** (greys out while reloading)
-- Drag to pan, pinch or scroll to zoom. The 🏰 button jumps back to your castle, and ⤢ shows the whole battlefield. Tap the mini-map to jump to that spot.
-- Keyboard: ↑↓ angle, ←→ power (hold Shift for steps of 5), **F** to flip direction, **Space** to fire
+The game is designed for **laptops** with a keyboard and mouse. It also works on tablets and phones.
+
+| Keys / mouse | What it does |
+|---|---|
+| <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd> | Angle up / down |
+| <kbd>→</kbd> <kbd>←</kbd> or <kbd>D</kbd> <kbd>A</kbd> | Power up / down |
+| hold <kbd>Shift</kbd> | Change by 5 instead of 1 |
+| <kbd>F</kbd> | Flip aim left / right |
+| <kbd>Space</kbd> | Fire! |
+| Drag your own catapult | Aim with the mouse (then press Space) |
+| Click the angle / power numbers | Type an exact value, e.g. 47° and 73% |
+| Drag the sky, scroll wheel | Look around, zoom |
+| <kbd>C</kbd> / <kbd>V</kbd> | Jump to my castle / view the whole battlefield |
+| <kbd>M</kbd> | Sound on / off |
+| <kbd>H</kbd> | Show the controls in-game |
+
+The buttons in the top-right corner also go full screen (⛶) and turn sound on or off (🔊).
+
+On a laptop, a **"Your shots" log** in the top-right lists every shot with its angle, power, the wind at the time and the result (e.g. "40 m short" or "Hit -18"). Students can use it to work out their next adjustment.
+
+### Sound
+
+The game has sound effects for each catapult's launch, impacts, crumbling castles, wind changes, the countdown, a "reloaded" click, and a fanfare at the end. They're generated in the browser, so there are no audio files. Sounds from far-away castles are quieter. With 30 laptops in one room, you may want students to use headphones, or press <kbd>M</kbd> to mute (the setting is remembered).
 
 If a student's device sleeps or they refresh the page, they rejoin automatically and get their own castle back.
 
@@ -79,6 +97,7 @@ Render's free plan goes to sleep after a period of inactivity. Open the address 
 ```
 server.js          game server: rooms, physics, hits, bots, wind
 public/shared.js   rules + physics shared by the server and the browser (tune the balance here)
+public/sound.js    synthesized sound effects
 public/game.js     browser client: lobby, drawing, controls, camera
 public/index.html  page layout
 public/style.css   styles

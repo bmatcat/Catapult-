@@ -171,3 +171,42 @@ input, select {
   position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
   background: #2b2118; color: #fff; padding: 10px 16px; border-radius: 10px; max-width: 90vw; text-align: center;
 }
+
+/* desktop extras */
+.num {
+  width: 3.6em; padding: 1px 4px; margin-left: 2px; border-radius: 6px;
+  font-weight: 700; font-size: 1.05rem; color: #2b2118; text-align: right;
+  border: 1px solid transparent; background: transparent;
+}
+.num:hover { border-color: #c9b38f; background: #fff; }
+.num:focus { border-color: #b5452b; background: #fff; outline: none; }
+.num::-webkit-inner-spin-button { opacity: .6; }
+
+#shotLog {
+  position: absolute; right: 8px; top: 100px; width: 290px;
+  background: rgba(253,248,239,.93); border: 1px solid #c9b38f; border-radius: 12px;
+  padding: 8px 10px; font-size: .82rem; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+}
+.log-head { font-weight: 800; margin-bottom: 4px; }
+#shotLog table { width: 100%; border-collapse: collapse; }
+#shotLog th { text-align: left; color: #7a6a58; font-weight: 600; padding: 2px 3px; }
+#shotLog td { padding: 3px; border-top: 1px solid #eadfcb; white-space: nowrap; }
+#shotLog tr.hit td { color: #2e7d32; font-weight: 700; }
+#shotLog tbody tr:first-child td { background: #fbe9d0; }
+@media (max-width: 1000px), (max-height: 560px) { #shotLog { display: none; } }
+
+#helpOverlay {
+  position: absolute; inset: 0; background: rgba(20,14,8,.5); z-index: 5;
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.help-card { max-width: 520px; width: 100%; }
+.keys-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+.keys-table td { padding: 6px 4px; border-bottom: 1px solid #eadfcb; }
+.keys-table td:first-child { white-space: nowrap; padding-right: 14px; }
+kbd {
+  display: inline-block; min-width: 1.6em; text-align: center; padding: 1px 6px;
+  border: 1px solid #b9a27c; border-bottom-width: 3px; border-radius: 6px; background: #fff;
+  font: 600 .85rem system-ui, sans-serif;
+}
+#canvas.aiming { cursor: crosshair; }
+#canvas.can-aim { cursor: grab; }
