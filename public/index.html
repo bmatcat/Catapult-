@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Castle Siege – Catapult Battle</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- HOME -->
+<section id="home" class="screen">
+  <div class="card home-card">
+    <h1>🏰 Castle Siege</h1>
+    <p class="tag">Calibrate your catapult. Flatten their fort.</p>
+    <label class="field">Your name
+      <input id="nameInput" maxlength="16" placeholder="e.g. Alex" autocomplete="off">
+    </label>
+    <div class="row">
+      <input id="codeInput" maxlength="4" placeholder="ROOM CODE" autocomplete="off">
+      <button id="joinBtn">Join room</button>
+    </div>
+    <div class="divider"><span>or</span></div>
+    <button id="createBtn" class="secondary wide">Create a new room</button>
+    <p id="homeError" class="error"></p>
+  </div>
+</section>
+
+<!-- LOBBY -->
+<section id="lobby" class="screen hidden">
+  <div class="lobby-wrap">
+    <header class="lobby-head card">
+      <div>
+        <div class="label">Room code</div>
+        <div id="roomCode" class="room-code">----</div>
+      </div>
+      <div class="join-hint" id="joinHint"></div>
+      <button id="leaveBtn" class="ghost">Leave</button>
+    </header>
+    <div class="lobby-grid">
+      <div class="card">
+        <h2>Choose your siege engine</h2>
+        <div id="catapultCards" class="cards"></div>
+      </div>
+      <div class="card">
+        <h2>Players <span id="playerCount" class="muted"></span></h2>
+        <ul id="playerList"></ul>
+        <div id="hostControls" class="hidden">
+          <h3>Host controls</h3>
+          <label class="field inline">Time limit
+            <select id="timeLimit">
+              <option value="3">3 minutes</option>
+              <option value="5">5 minutes</option>
+              <option value="8">8 minutes</option>
+              <option value="0">No limit</option>
+            </select>
+          </label>
+          <button id="addBotBtn" class="secondary wide">+ Add practice bot</button>
+          <button id="startBtn" class="wide big">Start match</button>
+          <p class="small muted" id="startHint"></p>
+        </div>
+        <p id="waitMsg" class="small muted">Waiting for the host to start the match…</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- GAME -->
+<section id="game" class="screen hidden">
+  <canvas id="canvas"></canvas>
+
+  <div id="topBar">
+    <div class="pill" id="windPill">Wind</div>
+    <div class="pill" id="timerPill">--:--</div>
+    <div class="pill" id="alivePill">🏰 0</div>
+  </div>
+  <div id="feed"></div>
+
+  <div id="viewBtns">
+    <button class="ghost small-btn" id="zoomOut" title="Zoom out">−</button>
+    <button class="ghost small-btn" id="zoomIn" title="Zoom in">+</button>
+    <button class="ghost small-btn" id="homeView" title="My castle">🏰</button>
+    <button class="ghost small-btn" id="fitView" title="Whole battlefield">⤢</button>
+  </div>
+
+  <div id="hud">
+    <div class="hud-group">
+      <div class="hud-label">Angle <b id="angleVal">45°</b></div>
+      <div class="slider-row">
+        <button class="step" data-target="angle" data-step="-1">−</button>
+        <input type="range" id="angle" min="0" max="90" value="45">
+        <button class="step" data-target="angle" data-step="1">+</button>
+      </div>
+    </div>
+    <div class="hud-group">
+      <div class="hud-label">Power <b id="powerVal">60%</b></div>
+      <div class="slider-row">
+        <button class="step" data-target="power" data-step="-1">−</button>
+        <input type="range" id="power" min="5" max="100" value="60">
+        <button class="step" data-target="power" data-step="1">+</button>
+      </div>
+    </div>
+    <button id="dirBtn" class="ghost">Aim ▶</button>
+    <button id="fireBtn"><span id="reloadBar"></span><span id="fireLabel">FIRE!</span></button>
+    <div class="hud-me">
+      <div id="myName"></div>
+      <div id="myHp"></div>
+      <div class="small muted keys">↑↓ angle · ←→ power · F flip · Space fire</div>
+    </div>
+  </div>
+  <div id="spectatorBanner" class="hidden"></div>
+  <div id="countdown" class="hidden"></div>
+
+  <div id="endOverlay" class="hidden">
+    <div class="card end-card">
+      <h2 id="endTitle">Victory!</h2>
+      <p id="endSub" class="muted"></p>
+      <table id="standings">
+        <thead><tr><th>#</th><th>Player</th><th>Engine</th><th>Castle</th><th>Damage</th><th>Accuracy</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button id="lobbyBtn" class="wide big">Back to lobby</button>
+      <p id="endWait" class="small muted">Waiting for the host to return to the lobby…</p>
+    </div>
+  </div>
+  <div id="stopWrap" class="hidden"><button id="stopBtn" class="ghost small-btn">End match</button></div>
+</section>
+
+<div id="toast" class="hidden"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="shared.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
